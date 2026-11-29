@@ -1,0 +1,13 @@
+name: motion_pose
+channels:
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+      - numpy==1.26.4
+      - mediapipe==0.10.21
+      - opencv-contrib-python==4.11.0.86
+      - matplotlib==3.9.4
+      - pillow==12.3.0
+      - pytubefix==11.4.0
