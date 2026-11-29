@@ -13,7 +13,7 @@ PANEL_NAMES = ("raw", "ground", "smooth")
 BLUE = (142, 93, 34)
 ORANGE = (35, 104, 224)
 PURPLE = (180, 48, 139)
-RIGHT_ARM = [12, 14, 16]  # 오른쪽 어깨, 팔꿈치, 손목
+RIGHT_ARM = [12, 14, 16]
 CHAINS = (
     (11, 13, 15, 19), (12, 14, 16, 20), (11, 12, 24, 23, 11),
     (23, 25, 27, 29, 31, 27), (24, 26, 28, 30, 32, 28),
@@ -139,11 +139,13 @@ def main():
         indices = {int(frame): i for i, frame in enumerate(data['frames'])}
         fps = float(data['fps'])
         total = int(data['total_frames'])
+        first = int(data['first_frame']) if 'first_frame' in data else 0
+        end = int(data['end_frame_exclusive']) if 'end_frame_exclusive' in data else total
         visibility = data['visibility']
         image_xy = data['image_xy'] if args.right_arm or args.overlay else None
     start = round((args.time if still else args.start) * fps)
     stop = start + (1 if still else round(args.duration * fps))
-    if not 0 <= start < min(total, stop):
+    if not first <= start < min(end, stop):
         parser.error('시작 시점과 영상 길이를 확인하세요.')
 
     cap = cv2.VideoCapture(str(args.video))
@@ -160,7 +162,7 @@ def main():
             writer = cv2.VideoWriter(str(args.output), cv2.VideoWriter_fourcc(*'mp4v'), fps * args.speed, (WIDTH*4, HEIGHT+96))
             if not writer.isOpened():
                 raise OSError('MP4 파일을 열 수 없습니다.')
-        for frame_id in range(start, min(stop, total)):
+        for frame_id in range(start, min(stop, end)):
             ok, frame = cap.read()
             if not ok:
                 raise OSError(f'원영상 프레임 {frame_id} 읽기 실패')

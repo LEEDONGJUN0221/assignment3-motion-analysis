@@ -1,4 +1,4 @@
-"""관절 추출에 사용한 LOVE ATTACK 커버 영상 두 편을 저장한다."""
+"""관절 추출에 사용한 리센느 공식 쇼츠 두 편을 저장한다."""
 
 import argparse
 from pathlib import Path
@@ -8,14 +8,13 @@ from pytubefix import YouTube
 
 
 VIDEOS = {
-    "sewon.mp4": "https://www.youtube.com/watch?v=pt8DVVuRips",
-    "ava.mp4": "https://www.youtube.com/watch?v=jeCyef6kc3w",
+    "runaway.mp4": "https://www.youtube.com/watch?v=GwgrFVxXHZU",
+    "love_attack.mp4": "https://www.youtube.com/watch?v=I2l09NXd4Ec",
 }
 
 
 def download_video(url, destination):
     streams = YouTube(url).streams
-    # itag 137: 1080p MP4, 영상 전용
     stream = streams.get_by_itag(137)
     if stream is None:
         stream = streams.filter(file_extension="mp4", progressive=True).get_highest_resolution()

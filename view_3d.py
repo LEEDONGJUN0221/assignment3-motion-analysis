@@ -19,7 +19,7 @@ STAGES = (('raw', '추출 직후'), ('ground', '높이 보정'), ('smooth', '이
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('motion', type=Path, help='motion_compare.py에서 저장한 motion.npz')
-    parser.add_argument('--frame', type=int, default=0, help='처음 표시할 원본 프레임 번호')
+    parser.add_argument('--frame', type=int, help='처음 표시할 원본 프레임 번호')
     parser.add_argument('--port', type=int, default=8080)
     args = parser.parse_args()
 
@@ -27,9 +27,12 @@ def main():
         sequences = {key: data[key] for key, _ in STAGES}
         frame_index = {int(frame): i for i, frame in enumerate(data['frames'])}
         total = int(data['total_frames'])
+        first = int(data['first_frame']) if 'first_frame' in data else 0
+        end = int(data['end_frame_exclusive']) if 'end_frame_exclusive' in data else total
         fps = float(data['fps'])
-    if not 0 <= args.frame < total:
-        parser.error(f'프레임 번호는 0부터 {total - 1}까지다.')
+    initial = first if args.frame is None else args.frame
+    if not first <= initial < end:
+        parser.error(f'프레임 번호는 {first}부터 {end - 1}까지다.')
 
     server = viser.ViserServer(host='127.0.0.1', port=args.port, label='3D 모션 비교')
     server.scene.set_up_direction('+y')
@@ -39,7 +42,7 @@ def main():
     server.gui.configure_theme(control_layout='floating', control_width='small', show_share_button=False)
     server.scene.add_grid('/floor', width=5.8, height=2, plane='xz', cell_size=0.25, section_size=1)
     server.gui.add_markdown('격자는 높이 0m, 보라색 선은 오른팔, 주황색 점은 양쪽 발끝이다.')
-    frame = server.gui.add_slider('원본 프레임', 0, max(1, total - 1), 1, args.frame, disabled=total == 1)
+    frame = server.gui.add_slider('원본 프레임', first, max(first + 1, end - 1), 1, initial, disabled=end - first == 1)
     play = server.gui.add_checkbox('재생', False)
     info = server.gui.add_markdown('')
 
@@ -74,8 +77,8 @@ def main():
                     info.content = f'{current / fps:.2f}초 · {current}번 프레임{status}'
                 previous = current
             time.sleep(1 / fps)
-            if play.value and total > 1:
-                frame.value = (int(frame.value) + 1) % total
+            if play.value and end - first > 1:
+                frame.value = first + (int(frame.value) + 1 - first) % (end - first)
     except KeyboardInterrupt:
         pass
     finally:

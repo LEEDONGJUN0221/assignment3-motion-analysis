@@ -15,18 +15,27 @@ LEFT_HIP, RIGHT_HIP = 23, 24
 VISIBILITY_THRESHOLD = 0.5
 
 
-def extract_3d_keypoints(video):
+def extract_3d_keypoints(video, start, stop, x_range):
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise ValueError(f"영상을 열 수 없습니다: {video}")
 
     rows = []
     image_xy = []
-    total_frames = 0
     try:
         fps = float(cap.get(cv2.CAP_PROP_FPS))
         if not np.isfinite(fps) or fps <= 0:
             raise ValueError(f"영상의 FPS를 읽을 수 없습니다: {video}")
+        source_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        first = round(start * fps)
+        end = source_frames if stop is None else round(stop * fps)
+        if not 0 <= first < end <= source_frames:
+            raise ValueError("시작·끝 시간이 영상 길이를 벗어났습니다.")
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        left, right = (round(x * width) for x in x_range)
+        if not 0 <= left < right <= width:
+            raise ValueError("대상 인물의 가로 범위는 0부터 1 사이로 지정하세요.")
+        cap.set(cv2.CAP_PROP_POS_FRAMES, first)
         with mp.solutions.pose.Pose(
             static_image_mode=False,
             model_complexity=2,
@@ -35,22 +44,23 @@ def extract_3d_keypoints(video):
             min_detection_confidence=0.5,
             min_tracking_confidence=0.5,
         ) as pose:
-            while True:
+            for frame in range(first, end):
                 ok, bgr = cap.read()
                 if not ok:
-                    break
-                result = pose.process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                    raise OSError(f"원본 영상의 {frame}번 프레임을 읽을 수 없습니다.")
+                crop = bgr[:, left:right]
+                result = pose.process(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
                 if result.pose_world_landmarks:
                     for joint, lm in enumerate(result.pose_world_landmarks.landmark):
-                        rows.append((total_frames, joint, lm.x, -lm.y, lm.z, lm.visibility))
-                    image_xy.append([(lm.x, lm.y) for lm in result.pose_landmarks.landmark])
-                total_frames += 1
+                        rows.append((frame, joint, lm.x, -lm.y, lm.z, lm.visibility))
+                    image_xy.append([((left + lm.x * (right - left)) / width, lm.y)
+                                     for lm in result.pose_landmarks.landmark])
     finally:
         cap.release()
 
     if not rows:
         raise ValueError(f"3D 관절이 검출된 프레임이 없습니다: {video}")
-    return np.asarray(rows), np.asarray(image_xy), fps, total_frames
+    return np.asarray(rows), np.asarray(image_xy), fps, first, end, source_frames
 
 
 def summarize_foot_motion(seq, visible, valid_triples):
@@ -87,10 +97,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path, help="분석할 영상 파일")
     parser.add_argument("--output", type=Path, required=True, help="이 영상의 결과를 저장할 폴더")
+    parser.add_argument("--start", type=float, default=0.0, help="원본에서 분석을 시작할 시간(초)")
+    parser.add_argument("--stop", type=float, help="분석을 끝낼 시간(초, 해당 프레임 제외)")
+    parser.add_argument("--x-range", type=float, nargs=2, default=(0, 1), metavar=("LEFT", "RIGHT"),
+                        help="대상 인물이 움직이는 가로 범위(원본 너비의 비율)")
     args = parser.parse_args()
 
-    table, image_xy, fps, total = extract_3d_keypoints(args.video)
-    # raw_keypoints 열 순서: frame, joint, x, y, z, visibility
+    table, image_xy, fps, first, end, source_frames = extract_3d_keypoints(
+        args.video, args.start, args.stop, args.x_range)
+    total = end - first
     grouped = table.reshape(-1, 33, 6)
     frames = grouped[:, 0, 0].astype(int)
     raw = grouped[:, :, 2:5]
@@ -106,6 +121,10 @@ def main():
         "video": args.video.name,
         "fps": fps,
         "total_frames": total,
+        "source_frames": source_frames,
+        "first_frame": first,
+        "end_frame_exclusive": end,
+        "x_range": list(args.x_range),
         "detected_frames": len(frames),
         "detection_pct": 100 * len(frames) / total,
         "both_toes_visible_frames": int(visible.sum()),
@@ -118,7 +137,8 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(args.output / "raw_keypoints.npz", data=table)
     np.savez_compressed(args.output / "motion.npz", **motions, frames=frames, visibility=visibility,
-                        image_xy=image_xy, fps=fps, total_frames=total)
+                        image_xy=image_xy, fps=fps, total_frames=source_frames, first_frame=first,
+                        end_frame_exclusive=end)
     write_frame_csv(args.output / "frames.csv", frames, fps, visibility, motions)
     report = json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False)
     (args.output / "summary.json").write_text(report + "\n", encoding="utf-8")
