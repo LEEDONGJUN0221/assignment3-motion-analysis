@@ -11,3 +11,4 @@ dependencies:
       - matplotlib==3.9.4
       - pillow==12.3.0
       - pytubefix==11.4.0
+      - viser==1.1.1

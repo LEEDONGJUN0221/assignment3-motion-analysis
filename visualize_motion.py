@@ -86,16 +86,20 @@ def fit_source(frame):
     return panel
 
 
-def headings(right_arm=False):
+def headings(right_arm=False, overlay=False):
     header = Image.new("RGB", (WIDTH * 4, 50), "white")
     draw = ImageDraw.Draw(header)
     try:
         font = ImageFont.truetype("malgun.ttf", 22)
         source = "원영상 · 오른팔 2D 추정" if right_arm else "원영상"
-        labels = (source, "추출 직후", "지면 보정", "3프레임 평균 후 지면 보정")
+        if overlay:
+            source = "원영상 · 2D 키포인트"
+        labels = (source, "추출 직후", "높이 보정", "3프레임 평균 후 높이 보정")
     except OSError:
         font = ImageFont.truetype("DejaVuSans.ttf", 20)
         source = "Video + right arm (2D)" if right_arm else "Video"
+        if overlay:
+            source = "Video + 2D keypoints"
         labels = (source, "Raw", "Ground corrected", "3-frame mean + ground")
     for column, label in enumerate(labels):
         draw.text(((column + 0.5) * WIDTH, 25), label, fill="#233e50", font=font, anchor="mm")
@@ -117,14 +121,18 @@ def main():
     mode.add_argument('--time', type=float, help='PNG로 저장할 시점(초)')
     mode.add_argument('--start', type=float, help='MP4 시작 시점(초)')
     parser.add_argument('--duration', type=float, default=5, help='MP4 길이(초)')
+    parser.add_argument('--speed', type=float, default=1.0, help='MP4 재생 배속. 0.25면 4배 느리게 재생')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--panels-dir', type=Path, help='PNG 모드에서 원본과 개별 골격을 추가 저장')
     parser.add_argument('--right-arm', action='store_true', help='원영상과 세 골격에 모델이 추정한 오른팔을 표시')
+    parser.add_argument('--overlay', action='store_true', help='원영상에 팔·몸통·다리의 2D 키포인트와 발끝을 표시')
     args = parser.parse_args()
     still = args.time is not None
     suffix = '.png' if still else '.mp4'
     if args.output.suffix.lower() != suffix or (args.panels_dir and not still):
         parser.error('--time은 PNG, --start는 MP4로 저장합니다. --panels-dir는 PNG에서 사용하세요.')
+    if not np.isfinite(args.speed) or args.speed <= 0 or (still and args.speed != 1.0):
+        parser.error('--speed는 MP4에 사용할 양수여야 합니다.')
 
     with np.load(args.motion) as data:
         motions = {key: data[key] for key in PANEL_NAMES}
@@ -132,7 +140,7 @@ def main():
         fps = float(data['fps'])
         total = int(data['total_frames'])
         visibility = data['visibility']
-        image_xy = data['image_xy'] if args.right_arm else None
+        image_xy = data['image_xy'] if args.right_arm or args.overlay else None
     start = round((args.time if still else args.start) * fps)
     stop = start + (1 if still else round(args.duration * fps))
     if not 0 <= start < min(total, stop):
@@ -147,9 +155,9 @@ def main():
     try:
         cap.set(cv2.CAP_PROP_POS_FRAMES, start)
         view = camera(motions)
-        header = headings(args.right_arm)
+        header = headings(args.right_arm, args.overlay)
         if not still:
-            writer = cv2.VideoWriter(str(args.output), cv2.VideoWriter_fourcc(*'mp4v'), fps, (WIDTH*4, HEIGHT+96))
+            writer = cv2.VideoWriter(str(args.output), cv2.VideoWriter_fourcc(*'mp4v'), fps * args.speed, (WIDTH*4, HEIGHT+96))
             if not writer.isOpened():
                 raise OSError('MP4 파일을 열 수 없습니다.')
         for frame_id in range(start, min(stop, total)):
@@ -157,14 +165,24 @@ def main():
             if not ok:
                 raise OSError(f'원영상 프레임 {frame_id} 읽기 실패')
             pos = indices.get(frame_id)
-            if args.right_arm and pos is not None:
+            if image_xy is not None and pos is not None:
                 h, w = frame.shape[:2]
                 pixels = np.rint(image_xy[pos] * [w, h]).astype(np.int32)
-                draw_right_arm(frame, pixels, max(2, round(w / 140)))
+                thickness = max(2, round(min(w, h) / 260))
+                if args.overlay:
+                    for chain in CHAINS:
+                        cv2.polylines(frame, [pixels[list(chain)]], False, (255, 255, 255), thickness + 2, cv2.LINE_AA)
+                        cv2.polylines(frame, [pixels[list(chain)]], False, BLUE, thickness, cv2.LINE_AA)
+                    for toe in (31, 32):
+                        cv2.circle(frame, pixels[toe], thickness + 2, ORANGE, -1, cv2.LINE_AA)
+                if args.right_arm:
+                    draw_right_arm(frame, pixels, max(2, round(min(w, h) / 140)))
             panels = [skeleton_panel(motions[key][pos] if pos is not None else None, view, args.right_arm)
                       for key in PANEL_NAMES]
             footer = np.full((46, WIDTH*4, 3), 252, np.uint8)
             text = f'{frame_id/fps:0.2f} s     frame {frame_id}     |     orange: toe tips     |     line: y = 0'
+            if not still and args.speed != 1.0:
+                text += f'     |     {args.speed:g}x'
             if args.right_arm:
                 text += '     |     purple: estimated right arm'
                 if pos is not None:

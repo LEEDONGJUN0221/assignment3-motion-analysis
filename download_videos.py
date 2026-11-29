@@ -1,4 +1,4 @@
-"""관절 추출에 사용한 두 쇼츠를 minami.mp4와 ava.mp4로 저장한다."""
+"""관절 추출에 사용한 LOVE ATTACK 커버 영상 두 편을 저장한다."""
 
 import argparse
 from pathlib import Path
@@ -8,7 +8,7 @@ from pytubefix import YouTube
 
 
 VIDEOS = {
-    "minami.mp4": "https://www.youtube.com/watch?v=gkc_z7HdjTg",
+    "sewon.mp4": "https://www.youtube.com/watch?v=pt8DVVuRips",
     "ava.mp4": "https://www.youtube.com/watch?v=jeCyef6kc3w",
 }
 

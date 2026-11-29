@@ -8,9 +8,9 @@ from pathlib import Path
 import cv2
 import mediapipe as mp
 import numpy as np
+from p1_2_post_processing import LEFT_TOE, RIGHT_TOE, create_height_corrected_target, smooth_three_frames
 
 
-LEFT_TOE, RIGHT_TOE = 31, 32
 LEFT_HIP, RIGHT_HIP = 23, 24
 VISIBILITY_THRESHOLD = 0.5
 
@@ -51,22 +51,6 @@ def extract_3d_keypoints(video):
     if not rows:
         raise ValueError(f"3D 관절이 검출된 프레임이 없습니다: {video}")
     return np.asarray(rows), np.asarray(image_xy), fps, total_frames
-
-
-def create_height_corrected_target(raw_seq):
-    seq = raw_seq.copy()
-    foot_y = np.minimum(seq[:, LEFT_TOE, 1], seq[:, RIGHT_TOE, 1])
-    seq[:, :, 1] -= foot_y[:, None]
-    seq[:, :, 1] = np.maximum(seq[:, :, 1], 0)
-    return seq
-
-
-def smooth_three_frames(raw, frames):
-    filtered = raw.copy()
-    for t in range(1, len(frames) - 1):
-        if frames[t + 1] - frames[t - 1] == 2:
-            filtered[t] = raw[t - 1:t + 2].mean(axis=0)
-    return filtered
 
 
 def summarize_foot_motion(seq, visible, valid_triples):
