@@ -215,7 +215,7 @@ def headings():
     draw = ImageDraw.Draw(header)
     try:
         font = ImageFont.truetype("malgun.ttf", 22)
-        labels = ("원영상 · 2D 키포인트", "추출 직후", "높이 보정", "3프레임 평균 후 높이 보정")
+        labels = ["원본 영상 · 2D 키포인트"] + [label for _, label in STAGES]
     except OSError:
         font = ImageFont.truetype("DejaVuSans.ttf", 20)
         labels = ("Video + 2D keypoints", "Raw", "Ground corrected", "3-frame mean + ground")
@@ -269,10 +269,11 @@ def save_comparison(video, demo_dir, motions, frames, visibility, info):
                 points = motions[stage][i] if i is not None else None
                 panels.append(skeleton_panel(points, view))
             footer = np.full((46, WIDTH * 4, 3), 252, np.uint8)
-            label = (f'{frame/fps:0.2f} s     frame {frame}     |     orange: toe tips'
-                     '     |     line: y = 0     |     purple: estimated right arm')
+            label = (f'Source: {frame/fps:.2f} s, frame {frame}    |    orange: toe tips'
+                     '    |    line: y = 0    |    purple: right arm')
             if i is not None:
-                label += f' (wrist visibility {visibility[i,16]:.2f})'
+                left, right = visibility[i, [LEFT_TOE, RIGHT_TOE]]
+                label += f'    |    toe visibility (L/R): {left:.2f} / {right:.2f}'
             cv2.putText(footer, label, (18, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (64, 72, 77), 1, cv2.LINE_AA)
             sheet = np.vstack((header, np.hstack(panels), footer))
             writer.write(sheet)
